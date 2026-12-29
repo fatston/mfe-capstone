@@ -7,4 +7,6 @@ When asked to complete the open specs, inventory all active OpenSpec changes and
 3. **Green.** Implement the behavior and update any required documentation. Rerun the same checks and the regression suite. Preserve the assertions and report any verification limits.
 4. **Close.** Check off verified tasks, sync the delta into the main specs and archive the completed change. Keep genuinely blocked requirements open and record their blocker.
 
-Commit verified milestones and push them incrementally when requested. Preserve unrelated work and report any remaining checks that require the user's environment or access.
+On every turn that changes the repository, commit and push the in-scope changes before replying. For longer turns, commit and push verified milestones as they are completed. Verify that the remote branch contains the final commit. Honor an explicit request to withhold a commit or push, and report any blocker and any changes still pending.
+
+Preserve unrelated work and report any remaining checks that require the user's environment or access.
