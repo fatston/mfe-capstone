@@ -9,6 +9,7 @@ from collections import OrderedDict, deque
 from types import SimpleNamespace
 
 from es_book import REQUEST, ROWS, Book, Depth
+from es_imbalance import Imbalance
 
 STALE_SECONDS = 3
 PUBLISH_SECONDS = 0.1
@@ -30,6 +31,7 @@ class PaperDepth:
 
     def _reset(self, status, message):
         self.book = Book()
+        self.imbalance = Imbalance()
         self.status, self.message = status, message
         self.last_quote = self.callback_ms = self.last_published_at = None
         self.published = OrderedDict()
@@ -127,6 +129,7 @@ class PaperDepth:
                 "asks": [{"price": price / 4, "size": size} for price, size in asks],
                 "spread_ticks": spread,
                 "midpoint": (bids[0][0] + asks[0][0]) / 8 if bids else None,
+                "imbalance": self.imbalance.view(now, bids, asks, unavailable=message if not bids else None),
                 "timing": {
                     "sample_count": len(samples),
                     "p50_ms": self._percentile(samples, 0.50),
@@ -189,9 +192,13 @@ class PaperCallbacks(Depth):
                 return
             session.sequence += 1
             try:
-                session.book.levels()
+                bids, asks, _ = session.book.levels()
             except ValueError:
+                session.imbalance = Imbalance()
                 return
+            if session.last_quote is not None and now - session.last_quote >= STALE_SECONDS:
+                session.imbalance = Imbalance()
+            session.imbalance.view(now, bids, asks)
             session.last_quote = now
             session.callback_ms = callback_ms
             session.status = "ready"

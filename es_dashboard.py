@@ -10,7 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from es_book import ASK, BID, INSERT, ROWS, UPDATE, Book
-from es_paper_depth import PUBLISH_SECONDS, PaperDepth
+from es_imbalance import Imbalance
+from es_paper_depth import PUBLISH_SECONDS, STALE_SECONDS, PaperDepth
 
 HOST = "127.0.0.1"
 CONTRACT = "ES 202703"
@@ -27,7 +28,11 @@ def fixture_events():
         events.append((0, "depth", (position, INSERT, BID, 6000 - position / 4, 12 + position * 4)))
         events.append((0, "depth", (position, INSERT, ASK, 6000.25 + position / 4, 12 + position * 3)))
     events.extend([
+        (1, "depth", (0, UPDATE, BID, 6000, 100)),
+        (1.5, "depth", (0, UPDATE, BID, 6000, 12)),
+        (2, "depth", (0, UPDATE, BID, 6000, 100)),
         (4, "depth", (0, UPDATE, BID, 6000, 24)),
+        (6, "depth", (0, UPDATE, ASK, 6000.25, 130)),
         (8, "depth", (0, UPDATE, ASK, 6000.25, 30)),
         (12, "reset", ()),
     ])
@@ -52,6 +57,7 @@ class Replay:
 
     def _restart(self, now):
         self.book = Book()
+        self.imbalance = Imbalance()
         self.started = now
         self.offset = 0.0
         self.paused = False
@@ -88,6 +94,8 @@ class Replay:
                     self.book = Book()
                     self.last_quote_time = None
                 else:
+                    if self.last_quote_time is not None and when - self.last_quote_time >= STALE_SECONDS:
+                        self.imbalance = Imbalance()
                     try:
                         self.book.apply(*fields)
                     except (TypeError, ValueError, OverflowError):
@@ -95,6 +103,11 @@ class Replay:
                         self.last_quote_time = None
                     else:
                         self.last_quote_time = when
+                try:
+                    bids, asks, _ = self.book.levels()
+                except ValueError:
+                    bids, asks = [], []
+                self.imbalance.view(when, bids, asks)
 
             try:
                 bids, asks, spread = self.book.levels()
@@ -102,17 +115,23 @@ class Replay:
                 bids, asks, spread = [], [], None
 
             finished = self.next_event == len(self.events)
+            quote_age = elapsed - self.last_quote_time if bids else None
+            imbalance = self.imbalance.view(
+                elapsed, bids, asks,
+                unavailable="Depth is stale" if quote_age is not None and quote_age >= STALE_SECONDS else None,
+            )
             state = {
                 "source": "synthetic",
                 "contract": CONTRACT,
                 "status": "ready" if bids else "unavailable",
                 "replay_state": "finished" if finished else "paused" if self.paused else "playing",
                 "replay_seconds": round(elapsed, 2),
-                "quote_age_seconds": round(elapsed - self.last_quote_time, 2) if bids else None,
+                "quote_age_seconds": round(quote_age, 2) if quote_age is not None else None,
                 "bids": [{"price": price / 4, "size": size} for price, size in bids],
                 "asks": [{"price": price / 4, "size": size} for price, size in asks],
                 "spread_ticks": spread,
                 "midpoint": (bids[0][0] + asks[0][0]) / 8 if bids else None,
+                "imbalance": imbalance,
             }
             if state != self.previous:
                 self.previous = state

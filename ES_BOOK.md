@@ -14,6 +14,8 @@ Open http://127.0.0.1:8765 in Chrome. The page shows up to five bid and ask leve
 
 Use `--port` to select a different local port. Replay uses only synthetic data and needs no broker connection.
 
+Depth imbalance compares the summed bid and ask sizes over the same number of near levels, from three to five per side. A signed imbalance of ±30% or more highlights the heavier side after one continuous second of active source time. Pause freezes the timer. Stale, shallow, or invalid depth clears the highlight. Replay demonstrates a brief crossing followed by sustained bid-heavy and ask-heavy depth.
+
 ## IBKR paper depth dashboard
 
 Sign in manually to Paper Trading in TWS or IB Gateway. Enable socket clients, restrict connections to localhost, and verify that Read-Only API is enabled. Use your configured API port. A port number alone cannot identify the account mode. The feed requires CME Level 2 permissions and an explicit quarterly ES month.

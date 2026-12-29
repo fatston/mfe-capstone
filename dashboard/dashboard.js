@@ -56,6 +56,19 @@ function milliseconds(value) {
   return value == null ? "—" : value.toFixed(1) + " ms";
 }
 
+function renderImbalance(state) {
+  const indicator = byId("imbalance");
+  const side = state?.side ?? "";
+  indicator.dataset.side = side;
+  const label = {bid: "Bid-heavy", ask: "Ask-heavy"}[side] ?? "Neutral";
+  if (state?.value != null) {
+    const sign = state.value > 0 ? "+" : "";
+    writeText("imbalance", `Depth imbalance · ${label} · ${sign}${(state.value * 100).toFixed(1)}%`);
+  } else {
+    writeText("imbalance", "Depth imbalance unavailable · " + (state?.reason ?? "Waiting for quotes"));
+  }
+}
+
 function render(state) {
   const {bids, asks, midpoint} = state;
   live = state.source === "ibkr-paper";
@@ -88,6 +101,7 @@ function render(state) {
     writeText("sample-count", String(timing.sample_count));
     writeText("publication", milliseconds(timing.publication_interval_ms));
   }
+  renderImbalance(state.imbalance);
   playback = state.replay_state;
   updateControls();
 }
@@ -124,6 +138,7 @@ stream.onerror = () => {
     writeText(id, "—");
   }
   for (const id of ["p50", "p95", "sample-count", "publication"]) writeText(id, "—");
+  renderImbalance(null);
   writeText("book-status", "Dashboard disconnected · Reconnecting");
   updateControls();
 };
