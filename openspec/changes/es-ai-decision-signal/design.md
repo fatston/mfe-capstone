@@ -1,21 +1,18 @@
-# ES text-to-decision design
+# ES order-book decision design
 
 ## Context
 
-The browser dashboard already runs on loopback and supports synthetic replay independently of IBKR. The decision panel adds a manual text evaluation that can be exercised without an IBKR connection.
+The loopback dashboard already publishes a structured depth snapshot with source, contract, prices, sizes, and quote age. Its market-data connection does not request IBKR positions. The decision panel takes a net position entered by the user for the displayed contract.
 
-## Decision engine options
+## Decisions
 
-| Option | How it works | When it fits |
-| --- | --- | --- |
-| Zero-shot text classifier | Scores the text against predefined descriptions for Buy, Sell, and Hold | The text already expresses a directional view and there are no labeled training examples |
-| Small local language model with structured output | Applies a supplied policy to the text and returns an enumerated decision | The text contains observations that need to be interpreted under a rule |
-| Trained text classifier | Fits a linear classifier to text features and user-labeled decisions | There is a representative set of examples and low inference cost is the priority |
+- Use OpenAI's `POST /v1/decisions` with `gpt-6-luna` and one `choice` question. The choices are `BUY`, `HOLD`, and `SELL`. Buy indicates a direction to increase net contracts, Sell to decrease net contracts, and Hold to keep the same exposure. Quantity and execution are outside this change.
+- Capture and validate the book and position when the user selects Evaluate. The versioned JSON carries the source, contract, timestamp, quote age, up to five prices and sizes on each side, spread, midpoint, and signed net contracts for that contract. Positive is long, negative is short, and an explicit zero is flat. Changing the contract requires confirming its position. Add future inputs through explicit schema fields and corresponding evaluation fixtures.
+- Send the allowlisted snapshot and a versioned decision policy from the server. Keep API credentials server-side. Synthetic replay is the first enabled source. Apply the existing market-data permissions and project restrictions before forwarding any other feed. Keep personal identifiers, account details, and raw broker messages out of requests.
+- Evaluate once per user action, independently of the feed's update cadence. Freeze the input for the request and show its timestamp. If the contract, source, or position changes before the response, discard that response. Keep request timeout, stale book, missing position, model refusal, and invalid output distinct from a completed Hold signal.
 
-Start with the small local language model. Pass only the submitted text and a separately configured, versioned research policy. Use a local inference runtime with schema-constrained output, such as Ollama. Pin the chosen model after checking its footprint and latency on the target machine. Validate the enum in the dashboard before displaying it. Choose Hold for insufficient or conflicting facts and display a distinct unavailable state for a request or schema failure.
+[OpenAI Decisions API guide](https://developers.openai.com/api/docs/guides/decisions)
 
 ## Evaluation
 
-Define the Buy, Sell, and Hold conditions with the user before evaluating model quality. Use labeled fixtures with direct, paraphrased, conflicting, incomplete, and unrelated input. Report agreement by label and local response time. Fixtures validate policy behavior without implying trading performance.
-
-The first version evaluates text only, on demand. It has no tools, order execution, automatic market-data input, position management, or stored prompts. Local inference can be disabled independently of replay and IBKR feeds.
+Define the decision horizon and Buy, Hold, and Sell conditions before assessing signal quality. Include long, flat, and short positions and test how the same snapshot behaves across position values. Cover stale and invalid inputs, conflicting evidence, and provider failures. Report agreement by label, end-to-end latency, and billed input tokens on synthetic requests. Evaluate market outcomes separately using data authorized for that purpose.
