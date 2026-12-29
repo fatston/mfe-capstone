@@ -61,3 +61,4 @@ button:disabled { opacity: .48; cursor: default; }
   .bid-table th:first-child, .ask-table th:last-child { width: 44%; }
   .replay-controls { flex-wrap: wrap; }
 }
+[hidden] { display: none !important; }

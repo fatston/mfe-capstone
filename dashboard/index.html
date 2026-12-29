@@ -37,6 +37,16 @@
       <p id="book-status" role="status">Connecting to replay</p>
     </section>
 
+    <section id="paper-timing" class="book" aria-label="Local display delay" hidden>
+      <dl class="quotes">
+        <div><dt>Display p50</dt><dd id="p50">—</dd></div>
+        <div><dt>Display p95</dt><dd id="p95">—</dd></div>
+        <div><dt>Displayed samples</dt><dd id="sample-count">0</dd></div>
+        <div><dt>Mean publication interval</dt><dd id="publication">—</dd></div>
+      </dl>
+      <p>Exchange-to-callback delay unavailable</p>
+    </section>
+
     <footer class="replay-controls">
       <div>
         <div class="playback" role="group" aria-label="Replay controls">
@@ -47,7 +57,7 @@
         <p id="control-error" role="status" hidden></p>
       </div>
       <dl class="replay-time">
-        <div><dt>Replay time</dt><dd id="replay-time">—</dd></div>
+        <div id="replay-clock"><dt>Replay time</dt><dd id="replay-time">—</dd></div>
         <div><dt>Quote age</dt><dd id="quote-age">—</dd></div>
       </dl>
     </footer>

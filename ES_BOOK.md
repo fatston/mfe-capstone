@@ -14,6 +14,19 @@ Open http://127.0.0.1:8765 in Chrome. The page shows up to five bid and ask leve
 
 Use `--port` to select a different local port. Replay uses only synthetic data and needs no broker connection.
 
+## IBKR paper depth dashboard
+
+Sign in manually to Paper Trading in TWS or IB Gateway. Enable socket clients, restrict connections to localhost, and verify that Read-Only API is enabled. Use your configured API port. A port number alone cannot identify the account mode. The feed requires CME Level 2 permissions and an explicit quarterly ES month.
+
+~~~powershell
+python -m pip install -r requirements-depth.txt
+python es_dashboard.py --paper 202703 --ibkr-port 7497 --confirm-paper --confirm-read-only
+~~~
+
+Use both confirmation flags only after verifying the session settings. The app subscribes to one direct CME ES depth stream. A reset clears the ladder until fresh quotes arrive. Depth older than three seconds is withheld. A denied or disconnected feed shows its state and stays in paper mode. Restart the command to reconnect. Ctrl+C cancels the subscription where possible and disconnects.
+
+The display delay starts at the local depth callback and ends when Chrome renders the update in an animation frame. p50 and p95 cover the most recent 512 distinct displayed updates, with coalesced updates excluded. Quote age and mean publication interval are shown separately. Exchange-to-callback delay is unavailable because the feed lacks a trusted exchange timestamp for that measurement.
+
 ## Command-line snapshot
 
 Run the repeatable offline example with Python 3.11 or newer.

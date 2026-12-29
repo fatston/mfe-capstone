@@ -47,9 +47,18 @@ function renderRows(side, levels, largestSize) {
 }
 
 let lastDepth = "";
+let live = false;
+let pendingState = null;
+let framePending = false;
+let acknowledged = null;
+
+function milliseconds(value) {
+  return value == null ? "—" : value.toFixed(1) + " ms";
+}
 
 function render(state) {
   const {bids, asks, midpoint} = state;
+  live = state.source === "ibkr-paper";
   const signature = JSON.stringify([bids, asks]);
   if (lastDepth !== signature) {
     const largestSize = Math.max(1, ...[...bids, ...asks].map(({size}) => size));
@@ -58,34 +67,64 @@ function render(state) {
     lastDepth = signature;
   }
   writeText("contract", state.contract);
-  writeText("source", "Synthetic replay");
+  writeText("source", live ? "IBKR paper · CME" : "Synthetic replay");
   writeText("best-bid", bids[0]?.price.toFixed(2) ?? "—");
   writeText("best-ask", asks[0]?.price.toFixed(2) ?? "—");
   const ticks = state.spread_ticks;
   writeText("spread", ticks === null ? "—" : ticks + (ticks === 1 ? " tick" : " ticks"));
   writeText("midpoint", midpoint?.toFixed(3) ?? "—");
-  writeText("replay-time", state.replay_seconds.toFixed(1) + " s");
+  byId("replay-clock").hidden = live;
+  controls[0].parentElement.hidden = live;
+  byId("paper-timing").hidden = !live;
+  writeText("replay-time", live ? "—" : state.replay_seconds.toFixed(1) + " s");
   writeText("quote-age", state.quote_age_seconds === null ? "—" : state.quote_age_seconds.toFixed(1) + " s");
-  writeText("book-status", state.status === "unavailable" ? "Depth unavailable · Waiting for bids and asks" :
+  writeText("book-status", live ? state.message :
+    state.status === "unavailable" ? "Depth unavailable · Waiting for bids and asks" :
     ({playing: "Replay running", paused: "Replay paused", finished: "Replay complete"})[state.replay_state]);
+  if (live) {
+    const timing = state.timing;
+    writeText("p50", milliseconds(timing.p50_ms));
+    writeText("p95", milliseconds(timing.p95_ms));
+    writeText("sample-count", String(timing.sample_count));
+    writeText("publication", milliseconds(timing.publication_interval_ms));
+  }
   playback = state.replay_state;
   updateControls();
 }
 
 stream.onmessage = ({data}) => {
   connected = true;
-  render(JSON.parse(data));
+  pendingState = JSON.parse(data);
+  if (framePending) return;
+  framePending = true;
+  requestAnimationFrame(() => {
+    framePending = false;
+    const state = pendingState;
+    if (!connected || !state) return;
+    render(state);
+    if (live && state.status === "ready" && state.sequence !== acknowledged) {
+      acknowledged = state.sequence;
+      fetch("/frame", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({sequence: state.sequence, frame_ms: performance.timeOrigin + performance.now()}),
+      }).catch(() => {});
+    }
+  });
 };
 
 stream.onerror = () => {
   connected = false;
+  pendingState = null;
+  acknowledged = null;
   lastDepth = "";
   byId("bids").replaceChildren();
   byId("asks").replaceChildren();
   for (const id of ["best-bid", "best-ask", "spread", "midpoint", "replay-time", "quote-age"]) {
     writeText(id, "—");
   }
-  writeText("book-status", "Replay disconnected · Reconnecting");
+  for (const id of ["p50", "p95", "sample-count", "publication"]) writeText(id, "—");
+  writeText("book-status", "Dashboard disconnected · Reconnecting");
   updateControls();
 };
 
