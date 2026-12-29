@@ -1,13 +1,10 @@
-# Mandatory three-turn workflow
+# OpenSpec workflow
 
-Apply this workflow to every repository change, including features and fixes. Use a separate turn for each stage and follow the stages in order. The agent may continue automatically on the next turn. Human approval is required only when the user asks to review or approve a stage before work continues.
+When asked to complete the open specs, inventory all active OpenSpec changes and work through them in dependency order. Continue in the same turn through review, red, green, verification, spec sync and archive while any change has actionable work. If one change is blocked, continue with independent work. Pause for approval only when the user explicitly requests it or a step requires authorization.
 
-1. **OpenSpec review.** Create or update the proposal, requirements, design as needed, and tasks. Validate them, present the scope and acceptance criteria, and end the turn. Write no tests or implementation in this stage.
-2. **Red.** Add only tests for the planned behavior. Run them against the unchanged implementation. Report the exact command and expected failure, then end the turn. A broken environment or unrelated failure does not count. If a test passes unexpectedly, investigate and report before proceeding.
-3. **Green.** Implement the planned behavior, rerun the same tests and the regression suite, and report results and limitations. Preserve the assertions. Do not weaken or skip tests to obtain a pass.
+1. **OpenSpec review.** Read the proposal, requirements, design and tasks, and validate the change. Resolve routine details within the agreed scope before testing. Revisit the spec if the scope changes.
+2. **Red.** Add acceptance tests or a repeatable check for new behavior and run them against the unchanged implementation. Record the command and expected failure. An unrelated failure does not count.
+3. **Green.** Implement the behavior and update any required documentation. Rerun the same checks and the regression suite. Preserve the assertions and report any verification limits.
+4. **Close.** Check off verified tasks, sync the delta into the main specs and archive the completed change. Keep genuinely blocked requirements open and record their blocker.
 
-Review feedback stays in the current stage. Return to OpenSpec review when scope changes. If a change has no obvious automated test, propose a repeatable acceptance check in turn one and demonstrate its failure in turn two. Never silently bypass a stage.
-
-## Exception for trivial changes
-
-For a clearly trivial, low-risk change, such as a one-line configuration edit that does not control a feature flag, the agent may ask the human to skip the three-turn workflow. Describe the exact change and why it qualifies before editing. Only explicit human approval for that specific change permits the skip. Silence, ambiguity, or an expanded scope means the full workflow applies. Feature flag changes always follow all three turns.
+Commit verified milestones and push them incrementally when requested. Preserve unrelated work and report any remaining checks that require the user's environment or access.
