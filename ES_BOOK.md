@@ -35,6 +35,12 @@ Paper mode looks up qualified options on the exact ES future in the ladder. It c
 
 The displayed annualized percentage averages the two IBKR model IV values. Both legs must be current within 30 seconds. CME options and underlying market data permissions are required. The panel reports stale, delayed, missing and permission-denied data when detected. Replay has a separate synthetic reference with a fixed example expiry and strike.
 
+## Five-minute volatility comparison
+
+The dashboard samples fresh ES midpoints every five seconds. After 61 observations, it shows the square root of the sum of the 60 squared log returns as a percentage. It compares that value with the annualized IV from the start of the same window, scaled by the square root of five minutes divided by 365 days. The scaling assumes a steady rate of variation.
+
+The amber highlight appears when realized variation is more than 1.25 times the estimate. It can appear alongside a depth imbalance highlight. A quote gap restarts the window, and an unavailable start-of-window IV leaves the comparison blank. The built-in replay runs for five and a half minutes and shows both highlights at around 5:20.
+
 ## Command-line snapshot
 
 Run the repeatable offline example with Python 3.11 or newer.

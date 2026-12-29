@@ -45,6 +45,7 @@ th:first-child, .ask-table th:first-child, .ask-table td:first-child { text-alig
 .indicator { padding: 12px 16px; border-top: 1px solid var(--line); color: var(--muted); }
 #imbalance[data-side="bid"] { color: var(--bid); background: #173b33; }
 #imbalance[data-side="ask"] { color: var(--ask); background: #442b38; }
+.volatility-highlight { color: #ffda8a; background: #47351f; }
 #paper-timing > p { padding: 12px 16px; color: var(--muted); }
 .replay-controls { margin-top: 18px; align-items: flex-start; }
 .playback, .replay-time { display: flex; flex-wrap: wrap; gap: 8px; }

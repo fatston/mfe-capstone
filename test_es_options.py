@@ -115,3 +115,20 @@ class PaperOptionTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await task
         self.assertEqual(broker.calls, [])
+
+    async def test_date_roll_cancels_ineligible_pair_without_fresh_depth(self):
+        from es_options import PaperOptions
+
+        day = date(2027, 3, 1)
+        broker = FakeOptionBroker()
+        instrument = SimpleNamespace(secType="FUT", symbol="ES", lastTradeDateOrContractMonth="202703")
+        options = PaperOptions(broker, instrument, today=lambda: day)
+        self.addCleanup(options.close)
+        broker.options = options
+        await options.select(6000)
+        self.assertFalse(options.needs_selection())
+        day = date(2027, 3, 3)
+        options.expire_if_due()
+        self.assertTrue(options.needs_selection())
+        self.assertIn("outside", options.snapshot()["reason"])
+        self.assertEqual(len([row for row in broker.calls if row[0] == "cancel"]), 3)

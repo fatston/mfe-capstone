@@ -14,7 +14,7 @@
         <h1>ES Order Book</h1>
         <p id="contract">ES</p>
       </div>
-      <p class="source" id="source">Synthetic replay</p>
+      <p class="source" id="source">Connecting</p>
     </header>
 
     <section class="book" aria-label="Market depth">
@@ -34,7 +34,7 @@
           <tbody id="asks"></tbody>
         </table>
       </div>
-      <p id="book-status" role="status">Connecting to replay</p>
+      <p id="book-status" role="status">Connecting to the dashboard</p>
       <p id="imbalance" class="indicator">Depth imbalance · Waiting for quotes</p>
     </section>
 
@@ -46,6 +46,16 @@
         <div><dt>Oldest leg</dt><dd id="iv-age">—</dd></div>
       </dl>
       <p id="iv-status" class="indicator">Waiting for the options reference</p>
+    </section>
+
+    <section class="book" aria-label="Five-minute volatility comparison">
+      <dl class="quotes">
+        <div><dt>Window</dt><dd>5 min</dd></div>
+        <div><dt>Realized variation</dt><dd id="vol-realized">—</dd></div>
+        <div><dt>IV-based estimate</dt><dd id="vol-expected">—</dd></div>
+        <div><dt>Realized / estimate</dt><dd id="vol-ratio">—</dd></div>
+      </dl>
+      <p id="vol-status" class="indicator" role="status">Waiting for a complete five-minute window</p>
     </section>
 
     <section id="paper-timing" class="book" aria-label="Local display delay" hidden>

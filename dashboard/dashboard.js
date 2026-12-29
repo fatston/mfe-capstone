@@ -77,6 +77,16 @@ function renderIV(iv) {
   writeText("iv-status", iv ? [iv.source, iv.reason].filter(Boolean).join(" · ") : "Waiting for options data");
 }
 
+function renderVolatility(state) {
+  writeText("vol-realized", state?.realized_percent != null ? state.realized_percent.toFixed(4) + "%" : "—");
+  writeText("vol-expected", state?.expected_percent != null ? state.expected_percent.toFixed(4) + "%" : "—");
+  writeText("vol-ratio", state?.ratio != null ? state.ratio.toFixed(2) + "×" : "—");
+  byId("vol-status").classList.toggle("volatility-highlight", Boolean(state?.highlight));
+  const label = state?.highlight ? "Volatility elevated · Realized variation exceeds the IV estimate by more than 25%" :
+    "Realized variation within the alert threshold";
+  writeText("vol-status", state?.reason ?? (state ? label : "Waiting for fresh ES midpoints"));
+}
+
 function render(state) {
   const {bids, asks, midpoint} = state;
   live = state.source === "ibkr-paper";
@@ -111,6 +121,7 @@ function render(state) {
   }
   renderImbalance(state.imbalance);
   renderIV(state.iv);
+  renderVolatility(state.volatility);
   playback = state.replay_state;
   updateControls();
 }
@@ -149,6 +160,7 @@ stream.onerror = () => {
   for (const id of ["p50", "p95", "sample-count", "publication"]) writeText(id, "—");
   renderImbalance(null);
   renderIV(null);
+  renderVolatility(null);
   writeText("book-status", "Dashboard disconnected · Reconnecting");
   updateControls();
 };

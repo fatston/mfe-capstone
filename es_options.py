@@ -207,7 +207,13 @@ class PaperOptions:
 
     def needs_selection(self):
         with self.lock:
-            return self.pair is None or self.pair.expiry not in expiration_dates(self.today())
+            return self.pair is None
+
+    def expire_if_due(self):
+        with self.lock:
+            expired = self.pair is not None and self.pair.expiry not in expiration_dates(self.today())
+        if expired:
+            self.close("Option expiry is outside the 3–5-day range")
 
     def close(self, reason="Paper options stream is stopped"):
         if self.pending and not self.pending[1].done():

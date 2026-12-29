@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from es_book import REQUEST, ROWS, Book, Depth
 from es_imbalance import Imbalance
 from es_options import PaperOptions, iv_view
+from es_volatility import SAMPLE_SECONDS, VolatilityWindow
 
 STALE_SECONDS = 3
 PUBLISH_SECONDS = 0.1
@@ -29,12 +30,14 @@ class PaperDepth:
         self.month = None
         self.feed = self.client = None
         self.options_task = None
+        self.volatility_task = None
         self.subscribed = False
         self._reset("disconnected", "Paper session is stopped")
 
     def _reset(self, status, message):
         self.book = Book()
         self.imbalance = Imbalance()
+        self.volatility = VolatilityWindow()
         self.status, self.message = status, message
         self.last_quote = self.callback_ms = self.last_published_at = None
         self.published = OrderedDict()
@@ -77,6 +80,7 @@ class PaperDepth:
                     with self.lock:
                         options = self.feed.options = PaperOptions(self.client, contract, clock=self.clock)
                     self.options_task = asyncio.create_task(self._watch_options(options))
+                    self.volatility_task = asyncio.create_task(self._watch_volatility(self.feed))
             except asyncio.CancelledError:
                 self._close()
                 raise
@@ -92,8 +96,9 @@ class PaperDepth:
             self.feed = self.client = None
             self.subscribed = False
             self._reset(status, message)
-        task, self.options_task = self.options_task, None
-        if task is not None:
+        tasks = [task for task in (self.options_task, self.volatility_task) if task is not None]
+        self.options_task = self.volatility_task = None
+        for task in tasks:
             task.cancel()
         if options is not None:
             options.close(message)
@@ -105,13 +110,13 @@ class PaperDepth:
                 pass
             finally:
                 client.disconnect()
-        return task
+        return tasks
 
     async def stop(self):
         async with self.lifecycle:
-            task = self._close()
-            if task is not None:
-                await asyncio.gather(task, return_exceptions=True)
+            tasks = self._close()
+            if tasks:
+                await asyncio.gather(*tasks, return_exceptions=True)
 
     def _midpoint(self):
         with self.lock:
@@ -123,6 +128,7 @@ class PaperDepth:
         try:
             while options.client.isConnected():
                 now = self.clock()
+                options.expire_if_due()
                 midpoint = self._midpoint()
                 if midpoint is not None and now >= next_retry and options.needs_selection():
                     await options.select(midpoint, latest_midpoint=self._midpoint)
@@ -132,6 +138,20 @@ class PaperDepth:
             raise
         except Exception:
             options.close("Paper options unavailable. Check CME access and timezone data")
+
+    async def _watch_volatility(self, feed):
+        last_bucket = None
+        while self.feed is feed:
+            with self.lock:
+                now = self.clock()
+                bucket = math.floor(now / SAMPLE_SECONDS) * SAMPLE_SECONDS
+                if bucket != last_bucket:
+                    last_bucket = bucket
+                    midpoint = self._midpoint()
+                    annual = feed.options.snapshot()["annual_percent"] if midpoint is not None else None
+                    self.volatility.observe(bucket, "ibkr-paper", self.month, midpoint,
+                                            annual / 100 if annual is not None else None)
+            await asyncio.sleep(PUBLISH_SECONDS)
 
     def _snapshot_levels(self, now):
         age = None if self.last_quote is None else max(0, now - self.last_quote)
@@ -159,6 +179,8 @@ class PaperDepth:
             samples = sorted(self.delays.values())
             options = self.feed.options if self.feed else None
             iv = options.snapshot() if options else iv_view("IBKR model IV", reason=message)
+            if not bids:
+                self.volatility.clear("Waiting for fresh ES midpoints")
             return {
                 "source": "ibkr-paper", "contract": f"ES {self.month or ''}".strip(),
                 "sequence": self.sequence, "status": status, "message": message,
@@ -169,6 +191,7 @@ class PaperDepth:
                 "midpoint": (bids[0][0] + asks[0][0]) / 8 if bids else None,
                 "imbalance": self.imbalance.view(now, bids, asks, unavailable=message if not bids else None),
                 "iv": iv,
+                "volatility": self.volatility.result,
                 "timing": {
                     "sample_count": len(samples),
                     "p50_ms": self._percentile(samples, 0.50),
@@ -260,6 +283,7 @@ class PaperCallbacks(Depth):
                 return
             if session.last_quote is not None and now - session.last_quote >= STALE_SECONDS:
                 session.imbalance = Imbalance()
+                session.volatility.clear("Waiting for a complete window after stale depth")
             session.imbalance.view(now, bids, asks)
             session.last_quote = now
             session.callback_ms = callback_ms
