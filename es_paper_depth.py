@@ -1,4 +1,4 @@
-"""Read-only streaming depth for an explicitly confirmed IBKR paper session."""
+"""Read-only streaming depth for an explicitly confirmed local IBKR session."""
 
 import asyncio
 import math
@@ -15,11 +15,29 @@ from es_volatility import SAMPLE_SECONDS, VolatilityWindow
 
 STALE_SECONDS = 3
 PUBLISH_SECONDS = 0.1
+ACCOUNT_LABELS = {"paper": "Paper Trading", "regular": "regular account"}
 
 
-class PaperDepth:
+def validate_broker_settings(mode, month, port, *, paper_confirmed=False,
+                             regular_confirmed=False, read_only_confirmed=False):
+    if mode not in ACCOUNT_LABELS:
+        raise ValueError("Select Paper Trading or regular-account mode.")
+    confirmations = {"paper": paper_confirmed, "regular": regular_confirmed}
+    other_mode = "regular" if mode == "paper" else "paper"
+    if confirmations[mode] is not True or confirmations[other_mode] or read_only_confirmed is not True:
+        raise ValueError(f"Confirm the {ACCOUNT_LABELS[mode]} login and Read-Only API in TWS or IB Gateway.")
+    if not isinstance(month, str) or not re.fullmatch(r"20[0-9]{2}(03|06|09|12)", month):
+        raise ValueError("Use a quarterly ES delivery month in YYYYMM format.")
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("Set --ibkr-port to the configured local API socket port.")
+
+
+class IBKRDepth:
     def __init__(self, *, client_factory=None, clock=time.monotonic,
-                 wall_clock_ms=lambda: time.time_ns() / 1_000_000, with_options=False):
+                 wall_clock_ms=lambda: time.time_ns() / 1_000_000, with_options=False, mode="paper"):
+        if mode not in ACCOUNT_LABELS:
+            raise ValueError("Select Paper Trading or regular-account mode.")
+        self.mode = mode
         self.client_factory = client_factory
         self.clock = clock
         self.wall_clock_ms = wall_clock_ms
@@ -32,7 +50,7 @@ class PaperDepth:
         self.options_task = None
         self.volatility_task = None
         self.subscribed = False
-        self._reset("disconnected", "Paper session is stopped")
+        self._reset("disconnected", "IBKR session is stopped")
 
     def _reset(self, status, message):
         self.book = Book()
@@ -45,17 +63,15 @@ class PaperDepth:
         self.intervals = deque(maxlen=512)
         self.sequence += 1
 
-    async def start(self, month, port, *, paper_confirmed, read_only_confirmed):
-        if paper_confirmed is not True or read_only_confirmed is not True:
-            raise ValueError("Confirm Paper Trading and Read-Only API in TWS or IB Gateway first.")
-        if not re.fullmatch(r"20[0-9]{2}(03|06|09|12)", month) or not 1 <= port <= 65535:
-            raise ValueError("Use a quarterly ES month and a valid localhost broker port.")
+    async def start(self, month, port, *, paper_confirmed=False, regular_confirmed=False, read_only_confirmed):
+        validate_broker_settings(self.mode, month, port, paper_confirmed=paper_confirmed,
+                                 regular_confirmed=regular_confirmed, read_only_confirmed=read_only_confirmed)
         async with self.lifecycle:
             self._close()
             with self.lock:
                 self.month = month
-                self._reset("waiting", "Connecting to the confirmed paper session")
-                self.feed = PaperCallbacks(self)
+                self._reset("waiting", f"Connecting to the confirmed {ACCOUNT_LABELS[self.mode]} session")
+                self.feed = IBKRCallbacks(self)
             try:
                 fields = dict(symbol="ES", secType="FUT", exchange="CME", currency="USD",
                               multiplier="50", lastTradeDateOrContractMonth=month)
@@ -85,11 +101,11 @@ class PaperDepth:
                 self._close()
                 raise
             except ImportError:
-                self._close("unavailable", "Install requirements-depth.txt to use the paper feed")
+                self._close("unavailable", "Install requirements-depth.txt to use the IBKR feed")
             except Exception:
-                self._close("unavailable", "Could not start paper depth. Check the local API and CME access")
+                self._close("unavailable", "Could not start IBKR depth. Check the local API and CME access")
 
-    def _close(self, status="disconnected", message="Paper session is stopped"):
+    def _close(self, status="disconnected", message="IBKR session is stopped"):
         with self.lock:
             client, subscribed = self.client, self.subscribed
             options = self.feed.options if self.feed else None
@@ -137,11 +153,11 @@ class PaperDepth:
         except asyncio.CancelledError:
             raise
         except Exception:
-            options.close("Paper options unavailable. Check CME access and timezone data")
+            options.close("IBKR options unavailable. Check CME access and timezone data")
 
     async def _watch_volatility(self, feed):
         last_bucket = None
-        while self.feed is feed:
+        while self.feed is feed and self.client.isConnected():
             with self.lock:
                 now = self.clock()
                 bucket = math.floor(now / SAMPLE_SECONDS) * SAMPLE_SECONDS
@@ -149,7 +165,7 @@ class PaperDepth:
                     last_bucket = bucket
                     midpoint = self._midpoint()
                     annual = feed.options.snapshot()["annual_percent"] if midpoint is not None else None
-                    self.volatility.observe(bucket, "ibkr-paper", self.month, midpoint,
+                    self.volatility.observe(bucket, f"ibkr-{self.mode}", self.month, midpoint,
                                             annual / 100 if annual is not None else None)
             await asyncio.sleep(PUBLISH_SECONDS)
 
@@ -163,7 +179,7 @@ class PaperDepth:
             bids, asks, spread = self.book.levels()
         except ValueError:
             return "waiting", self.message, age, [], [], None
-        return "ready", "Receiving CME paper depth", age, bids, asks, spread
+        return "ready", "Receiving real-time CME depth", age, bids, asks, spread
 
     def snapshot(self):
         with self.lock:
@@ -182,7 +198,7 @@ class PaperDepth:
             if not bids:
                 self.volatility.clear("Waiting for fresh ES midpoints")
             return {
-                "source": "ibkr-paper", "contract": f"ES {self.month or ''}".strip(),
+                "source": f"ibkr-{self.mode}", "contract": f"ES {self.month or ''}".strip(),
                 "sequence": self.sequence, "status": status, "message": message,
                 "quote_age_seconds": round(age, 1) if age is not None else None,
                 "bids": [{"price": price / 4, "size": size} for price, size in bids],
@@ -219,7 +235,10 @@ class PaperDepth:
                 self.delays.popitem(last=False)
 
 
-class PaperCallbacks(Depth):
+PaperDepth = IBKRDepth
+
+
+class IBKRCallbacks(Depth):
     """Handle positional market data on the broker loop and ignore old sessions."""
 
     def __init__(self, session):
@@ -230,9 +249,9 @@ class PaperCallbacks(Depth):
         session = self.session
         with session.lock:
             if session.feed is self:
-                session._reset("disconnected", "IBKR paper connection closed. Restart to reconnect")
+                session._reset("disconnected", "IBKR connection closed. Restart to reconnect")
                 if self.options:
-                    self.options.close("IBKR paper connection closed")
+                    self.options.close("IBKR connection closed")
 
     def error(self, request, code, *_):
         session = self.session
@@ -244,7 +263,7 @@ class PaperCallbacks(Depth):
             elif request == REQUEST or code in (1100, 1101, 1300, 2103, 316):
                 session._reset("unavailable", "CME depth interrupted. Check access and restart the session")
                 if self.options and code in (1100, 1101, 1300):
-                    self.options.close("IBKR paper connection interrupted")
+                    self.options.close("IBKR connection interrupted")
             elif self.options:
                 self.options.error(request, code)
 

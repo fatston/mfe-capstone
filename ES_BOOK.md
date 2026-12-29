@@ -1,6 +1,6 @@
 # ES order book
 
-This project is for paper trading research only. The Chrome dashboard is read-only and starts with synthetic data.
+This project is for market-data research. The Chrome dashboard is read-only and starts with synthetic data.
 
 ## Chrome dashboard
 
@@ -15,6 +15,18 @@ Open http://127.0.0.1:8765 in Chrome. The page shows up to five bid and ask leve
 Use `--port` to select a different local port. Replay uses only synthetic data and needs no broker connection.
 
 Depth imbalance compares the summed bid and ask sizes over the same number of near levels, from three to five per side. A signed imbalance of ±30% or more highlights the heavier side after one continuous second of active source time. Pause freezes the timer. Stale, shallow, or invalid depth clears the highlight. Replay demonstrates a brief crossing followed by sustained bid-heavy and ask-heavy depth.
+
+## IBKR regular-account dashboard
+
+Sign in to your regular IBKR account in TWS or IB Gateway. In **API → Settings**, enable socket clients, keep **Read-Only API** enabled, restrict connections to localhost, and note the configured socket port. Use the API settings under **Global Configuration** in TWS or **Configure → Settings** in IB Gateway.
+
+~~~powershell
+python -m pip install -r requirements-depth.txt
+$ibkrPort = Read-Host 'Configured IBKR API socket port'
+python es_dashboard.py --regular 202703 --ibkr-port $ibkrPort --confirm-regular --confirm-read-only
+~~~
+
+Replace `202703` with the listed quarterly ES month you want to watch. Use the two confirmation flags after verifying your login mode and Read-Only API. Open http://127.0.0.1:8765 in Chrome and look for **IBKR regular · Read-only · CME**. CME Level 2 API data is required for depth. Confirm the two-sided ladder first, then check the options IV panel. Missing options data has its own status. Press Ctrl+C to stop the subscriptions and disconnect.
 
 ## IBKR paper depth dashboard
 
@@ -31,7 +43,7 @@ The display delay starts at the local depth callback and ends when Chrome render
 
 ## Short-dated options IV
 
-Paper mode looks up qualified options on the exact ES future in the ladder. It checks expiries three to five calendar days away in Chicago, preferring four days and then the earlier date on a tie. It picks the call and put at the shared strike closest to the fresh midpoint, with the lower strike on a tie. The pair stays fixed while eligible. Restart the dashboard to refresh it.
+Both IBKR modes look up qualified options on the exact ES future in the ladder. The dashboard checks expiries three to five calendar days away in Chicago, preferring four days and then the earlier date on a tie. It picks the call and put at the shared strike closest to the fresh midpoint, with the lower strike on a tie. The pair stays fixed while eligible. Restart the dashboard to refresh it.
 
 The displayed annualized percentage averages the two IBKR model IV values. Both legs must be current within 30 seconds. CME options and underlying market data permissions are required. The panel reports stale, delayed, missing and permission-denied data when detected. Replay has a separate synthetic reference with a fixed example expiry and strike.
 

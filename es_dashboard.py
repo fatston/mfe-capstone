@@ -1,4 +1,4 @@
-"""Local Chrome dashboard for synthetic or confirmed IBKR paper ES depth."""
+"""Local Chrome dashboard for synthetic or confirmed read-only IBKR ES depth."""
 
 import argparse
 import asyncio
@@ -13,7 +13,7 @@ from pathlib import Path
 from es_book import ASK, BID, INSERT, ROWS, UPDATE, Book
 from es_imbalance import Imbalance
 from es_options import synthetic_iv
-from es_paper_depth import PUBLISH_SECONDS, STALE_SECONDS, PaperDepth
+from es_paper_depth import PUBLISH_SECONDS, STALE_SECONDS, IBKRDepth, validate_broker_settings
 from es_volatility import SAMPLE_SECONDS, VolatilityWindow
 
 HOST = "127.0.0.1"
@@ -229,7 +229,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local_request():
             return
-        if self.path == "/frame" and isinstance(self.server.replay, PaperDepth):
+        if self.path == "/frame" and isinstance(self.server.replay, IBKRDepth):
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 1 <= length <= 256 or self.headers.get("Content-Type") != "application/json":
@@ -279,42 +279,54 @@ def create_server(replay=None, *, port=8765):
     return DashboardServer(Replay() if replay is None else replay, port)
 
 
-async def serve_paper(args):
-    paper = PaperDepth(with_options=True)
+async def serve_ibkr(args, *, mode, month, broker_port):
+    feed = IBKRDepth(mode=mode, with_options=True)
     previous = logging.root.manager.disable
     logging.disable(logging.CRITICAL)
     try:
-        with create_server(paper, port=args.port) as server:
-            await paper.start(args.paper, args.ibkr_port, paper_confirmed=args.confirm_paper,
-                              read_only_confirmed=args.confirm_read_only)
+        with create_server(feed, port=args.port) as server:
+            await feed.start(month, broker_port, paper_confirmed=args.confirm_paper,
+                             regular_confirmed=args.confirm_regular, read_only_confirmed=args.confirm_read_only)
             print(f"Chrome dashboard: http://{HOST}:{server.server_address[1]}", flush=True)
             try:
                 await asyncio.to_thread(server.serve_forever)
             finally:
                 server.shutdown()
-                await paper.stop()
+                await feed.stop()
     finally:
         logging.disable(previous)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765, help="Local HTTP port (default 8765)")
-    parser.add_argument("--paper", metavar="YYYYMM", help="Stream one CME ES contract from IBKR paper")
-    parser.add_argument("--ibkr-port", type=int, default=7497, help="Local IBKR API port (default 7497)")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--paper", metavar="YYYYMM", help="Stream one CME ES contract from IBKR paper")
+    source.add_argument("--regular", metavar="YYYYMM", help="Stream one CME ES contract from a regular IBKR session")
+    parser.add_argument("--ibkr-port", type=int, help="Configured local IBKR API port (paper default 7497)")
     parser.add_argument("--confirm-paper", action="store_true", help="Confirm Paper Trading in TWS or Gateway")
+    parser.add_argument("--confirm-regular", action="store_true", help="Confirm the regular login in TWS or Gateway")
     parser.add_argument("--confirm-read-only", action="store_true", help="Confirm Read-Only API is enabled")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not 0 <= args.port <= 65535:
         parser.error("Port must be between 0 and 65535.")
-    if args.paper is not None:
+    if args.paper is not None or args.regular is not None:
+        mode = "paper" if args.paper is not None else "regular"
+        month = args.paper if mode == "paper" else args.regular
+        broker_port = args.ibkr_port
+        if mode == "paper" and broker_port is None:
+            broker_port = 7497
         try:
-            asyncio.run(serve_paper(args))
+            validate_broker_settings(mode, month, broker_port, paper_confirmed=args.confirm_paper,
+                                     regular_confirmed=args.confirm_regular, read_only_confirmed=args.confirm_read_only)
+            asyncio.run(serve_ibkr(args, mode=mode, month=month, broker_port=broker_port))
         except ValueError as error:
             parser.error(str(error))
         except KeyboardInterrupt:
             pass
         return
+    if args.confirm_regular or args.confirm_paper or args.confirm_read_only:
+        parser.error("Select --regular or --paper when confirming an IBKR session.")
     with create_server(port=args.port) as server:
         print(f"Chrome dashboard: http://{HOST}:{server.server_address[1]}", flush=True)
         try:

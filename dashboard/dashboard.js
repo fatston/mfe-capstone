@@ -51,6 +51,10 @@ let live = false;
 let pendingState = null;
 let framePending = false;
 let acknowledged = null;
+const sourceLabels = {
+  "ibkr-paper": "IBKR paper · CME",
+  "ibkr-regular": "IBKR regular · Read-only · CME",
+};
 
 function milliseconds(value) {
   return value == null ? "—" : value.toFixed(1) + " ms";
@@ -89,7 +93,8 @@ function renderVolatility(state) {
 
 function render(state) {
   const {bids, asks, midpoint} = state;
-  live = state.source === "ibkr-paper";
+  const sourceLabel = sourceLabels[state.source];
+  live = Boolean(sourceLabel);
   const signature = JSON.stringify([bids, asks]);
   if (lastDepth !== signature) {
     const largestSize = Math.max(1, ...[...bids, ...asks].map(({size}) => size));
@@ -98,7 +103,7 @@ function render(state) {
     lastDepth = signature;
   }
   writeText("contract", state.contract);
-  writeText("source", live ? "IBKR paper · CME" : "Synthetic replay");
+  writeText("source", sourceLabel ?? "Synthetic replay");
   writeText("best-bid", bids[0]?.price.toFixed(2) ?? "—");
   writeText("best-ask", asks[0]?.price.toFixed(2) ?? "—");
   const ticks = state.spread_ticks;
