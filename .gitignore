@@ -1,0 +1,35 @@
+# Python and local development
+__pycache__/
+*.py[cod]
+.venv*/
+venv/
+.pytest_cache/
+.idea/
+.vscode/
+*.log
+*.local
+local/
+Jts/
+*.sqlite*
+*.db
+
+# Local configuration and credentials
+.env*
+*.env
+!.env.example
+secrets/
+.secrets/
+*secret*.*
+*credential*.*
+*token*.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.ini
+config.local.*
+ibkr_config.*
+settings.local.*
+*.session
