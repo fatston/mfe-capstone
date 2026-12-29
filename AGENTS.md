@@ -1,10 +1,10 @@
 # Mandatory three-turn workflow
 
-Apply this rule to every repository change, including features and fixes. Each stage requires a separate user turn. Never combine stages, even when using OpenSpec apply or an automated workflow.
+Apply this workflow to every repository change, including features and fixes. Use a separate turn for each stage and follow the stages in order. The agent may continue automatically on the next turn. Human approval is required only when the user asks to review or approve a stage before work continues.
 
-1. **OpenSpec review.** Create or update the proposal, requirements, design as needed, and tasks. Validate them, present the scope and acceptance criteria, then stop. Write no tests or implementation. Wait for the user to approve moving to tests.
-2. **Red.** Add only tests for the approved behavior. Run them against the unchanged implementation. Report the exact command and expected failure, then stop. A broken environment or unrelated failure does not count. If the test passes unexpectedly, investigate and report before proceeding. Wait for the user to authorize implementation.
-3. **Green.** Implement the approved behavior, rerun the same tests and the regression suite, and report results and limitations. Preserve the assertions. Do not weaken or skip tests to obtain a pass.
+1. **OpenSpec review.** Create or update the proposal, requirements, design as needed, and tasks. Validate them, present the scope and acceptance criteria, and end the turn. Write no tests or implementation in this stage.
+2. **Red.** Add only tests for the planned behavior. Run them against the unchanged implementation. Report the exact command and expected failure, then end the turn. A broken environment or unrelated failure does not count. If a test passes unexpectedly, investigate and report before proceeding.
+3. **Green.** Implement the planned behavior, rerun the same tests and the regression suite, and report results and limitations. Preserve the assertions. Do not weaken or skip tests to obtain a pass.
 
 Review feedback stays in the current stage. Return to OpenSpec review when scope changes. If a change has no obvious automated test, propose a repeatable acceptance check in turn one and demonstrate its failure in turn two. Never silently bypass a stage.
 

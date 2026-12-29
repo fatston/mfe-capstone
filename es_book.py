@@ -44,7 +44,7 @@ class Book:
         else:
             rows[position] = row
 
-    def snapshot(self):
+    def levels(self):
         bids, asks = self.bids[:ROWS], self.asks[:ROWS]
         if not bids or not asks:
             raise ValueError("Missing depth on one or both sides.")
@@ -54,6 +54,10 @@ class Book:
         spread = asks[0][0] - bids[0][0]
         if spread <= 0:
             raise ValueError("Locked or crossed book.")
+        return bids, asks, spread
+
+    def snapshot(self):
+        bids, asks, spread = self.levels()
         lines = [" Bid qty       Bid  |       Ask   Ask qty"]
         for bid, ask in zip_longest(bids, asks):
             left = f"{bid[1]:8} {bid[0]/4:9.2f}" if bid else " " * 18

@@ -1,0 +1,112 @@
+"use strict";
+
+const byId = (id) => document.getElementById(id);
+const controls = [...document.querySelectorAll("[data-action]")];
+const stream = new EventSource("/events");
+let connected = false;
+let playback = "";
+let commandPending = false;
+
+function updateControls() {
+  for (const button of controls) {
+    const action = button.dataset.action;
+    button.disabled = !connected || commandPending ||
+      (action === "pause" && playback !== "playing") ||
+      (action === "resume" && playback !== "paused");
+  }
+}
+
+function writeText(id, text) {
+  const element = byId(id);
+  if (element.textContent !== text) {
+    element.textContent = text;
+  }
+}
+
+function renderRows(side, levels, largestSize) {
+  if (levels.length === 0) {
+    byId(side).replaceChildren();
+    return;
+  }
+  byId(side).replaceChildren(...levels.map(({price, size}) => {
+    const row = document.createElement("tr");
+    const priceCell = document.createElement("td");
+    const sizeCell = document.createElement("td");
+    priceCell.className = "price";
+    priceCell.textContent = price.toFixed(2);
+    sizeCell.className = "quantity";
+    sizeCell.textContent = size.toLocaleString("en-US");
+    const bar = document.createElement("span");
+    bar.className = "size-bar";
+    bar.style.width = ((size / largestSize) * 100) + "%";
+    bar.setAttribute("aria-hidden", "true");
+    sizeCell.append(bar);
+    row.append(...(side === "bids" ? [sizeCell, priceCell] : [priceCell, sizeCell]));
+    return row;
+  }));
+}
+
+let lastDepth = "";
+
+function render(state) {
+  const {bids, asks, midpoint} = state;
+  const signature = JSON.stringify([bids, asks]);
+  if (lastDepth !== signature) {
+    const largestSize = Math.max(1, ...[...bids, ...asks].map(({size}) => size));
+    renderRows("bids", bids, largestSize);
+    renderRows("asks", asks, largestSize);
+    lastDepth = signature;
+  }
+  writeText("contract", state.contract);
+  writeText("source", "Synthetic replay");
+  writeText("best-bid", bids[0]?.price.toFixed(2) ?? "—");
+  writeText("best-ask", asks[0]?.price.toFixed(2) ?? "—");
+  const ticks = state.spread_ticks;
+  writeText("spread", ticks === null ? "—" : ticks + (ticks === 1 ? " tick" : " ticks"));
+  writeText("midpoint", midpoint?.toFixed(3) ?? "—");
+  writeText("replay-time", state.replay_seconds.toFixed(1) + " s");
+  writeText("quote-age", state.quote_age_seconds === null ? "—" : state.quote_age_seconds.toFixed(1) + " s");
+  writeText("book-status", state.status === "unavailable" ? "Depth unavailable · Waiting for bids and asks" :
+    ({playing: "Replay running", paused: "Replay paused", finished: "Replay complete"})[state.replay_state]);
+  playback = state.replay_state;
+  updateControls();
+}
+
+stream.onmessage = ({data}) => {
+  connected = true;
+  render(JSON.parse(data));
+};
+
+stream.onerror = () => {
+  connected = false;
+  lastDepth = "";
+  byId("bids").replaceChildren();
+  byId("asks").replaceChildren();
+  for (const id of ["best-bid", "best-ask", "spread", "midpoint", "replay-time", "quote-age"]) {
+    writeText(id, "—");
+  }
+  writeText("book-status", "Replay disconnected · Reconnecting");
+  updateControls();
+};
+
+for (const button of controls) {
+  button.addEventListener("click", async () => {
+    const errorMessage = byId("control-error");
+    commandPending = true;
+    updateControls();
+    errorMessage.hidden = true;
+    try {
+      const response = await fetch("/replay/" + button.dataset.action, {method: "POST"});
+      if (!response.ok) {
+        throw new Error("Replay command failed");
+      }
+    } catch {
+      errorMessage.textContent = "The replay command failed. Try again when the connection returns.";
+      errorMessage.hidden = false;
+    } finally {
+      commandPending = false;
+      updateControls();
+    }
+  });
+}
+updateControls();

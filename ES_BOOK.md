@@ -1,5 +1,21 @@
 # ES order book
 
+This project is for paper trading research only. The Chrome dashboard is read-only and starts with synthetic data.
+
+## Chrome dashboard
+
+Start the local dashboard with Python 3.11 or newer.
+
+~~~powershell
+python es_dashboard.py
+~~~
+
+Open http://127.0.0.1:8765 in Chrome. The page shows up to five bid and ask levels. Both size columns share the same scale. Use Pause to freeze the replay clock, Resume to keep playing, or Restart to return to the first quote. The synthetic sequence includes a depth reset and recovery. Press Ctrl+C in the terminal to stop the dashboard.
+
+Use `--port` to select a different local port. Replay uses only synthetic data and needs no broker connection.
+
+## Command-line snapshot
+
 Run the repeatable offline example with Python 3.11 or newer.
 
 ~~~powershell
@@ -12,7 +28,7 @@ The book applies inserts, updates and deletes by position on each side. A depth 
 
 ## Optional IBKR snapshot
 
-Sign in manually to TWS or IB Gateway. Enable socket clients, keep Read-Only API enabled, restrict connections to localhost and check the configured socket port. CME Level 2 API access is needed. The port alone does not identify a paper or live session.
+Sign in manually to the Paper Trading session in TWS or IB Gateway. Enable socket clients, keep Read-Only API enabled, restrict connections to localhost and check the configured socket port. CME Level 2 API access is needed. The port alone does not identify a paper or live session.
 
 ~~~powershell
 python -m venv .venv
