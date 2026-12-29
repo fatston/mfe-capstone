@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from es_book import REQUEST, ROWS, Book, Depth
 from es_imbalance import Imbalance
+from es_options import PaperOptions, iv_view
 
 STALE_SECONDS = 3
 PUBLISH_SECONDS = 0.1
@@ -17,15 +18,17 @@ PUBLISH_SECONDS = 0.1
 
 class PaperDepth:
     def __init__(self, *, client_factory=None, clock=time.monotonic,
-                 wall_clock_ms=lambda: time.time_ns() / 1_000_000):
+                 wall_clock_ms=lambda: time.time_ns() / 1_000_000, with_options=False):
         self.client_factory = client_factory
         self.clock = clock
         self.wall_clock_ms = wall_clock_ms
+        self.with_options = with_options
         self.lock = threading.RLock()
         self.lifecycle = asyncio.Lock()
         self.sequence = 0
         self.month = None
         self.feed = self.client = None
+        self.options_task = None
         self.subscribed = False
         self._reset("disconnected", "Paper session is stopped")
 
@@ -70,6 +73,10 @@ class PaperDepth:
                     self._reset("waiting", "Waiting for two-sided CME depth")
                 self.subscribed = True
                 self.client.reqMktDepth(REQUEST, contract, ROWS, False, [])
+                if self.with_options:
+                    with self.lock:
+                        options = self.feed.options = PaperOptions(self.client, contract, clock=self.clock)
+                    self.options_task = asyncio.create_task(self._watch_options(options))
             except asyncio.CancelledError:
                 self._close()
                 raise
@@ -81,9 +88,15 @@ class PaperDepth:
     def _close(self, status="disconnected", message="Paper session is stopped"):
         with self.lock:
             client, subscribed = self.client, self.subscribed
+            options = self.feed.options if self.feed else None
             self.feed = self.client = None
             self.subscribed = False
             self._reset(status, message)
+        task, self.options_task = self.options_task, None
+        if task is not None:
+            task.cancel()
+        if options is not None:
+            options.close(message)
         if client is not None:
             try:
                 if subscribed and client.isConnected():
@@ -92,10 +105,33 @@ class PaperDepth:
                 pass
             finally:
                 client.disconnect()
+        return task
 
     async def stop(self):
         async with self.lifecycle:
-            self._close()
+            task = self._close()
+            if task is not None:
+                await asyncio.gather(task, return_exceptions=True)
+
+    def _midpoint(self):
+        with self.lock:
+            _, _, _, bids, asks, _ = self._snapshot_levels(self.clock())
+            return (bids[0][0] + asks[0][0]) / 8 if bids else None
+
+    async def _watch_options(self, options):
+        next_retry = 0
+        try:
+            while options.client.isConnected():
+                now = self.clock()
+                midpoint = self._midpoint()
+                if midpoint is not None and now >= next_retry and options.needs_selection():
+                    await options.select(midpoint, latest_midpoint=self._midpoint)
+                    next_retry = self.clock() + 30
+                await asyncio.sleep(0.25)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            options.close("Paper options unavailable. Check CME access and timezone data")
 
     def _snapshot_levels(self, now):
         age = None if self.last_quote is None else max(0, now - self.last_quote)
@@ -121,6 +157,8 @@ class PaperDepth:
                     self.intervals.append(now - self.last_published_at)
                 self.last_published_at = now
             samples = sorted(self.delays.values())
+            options = self.feed.options if self.feed else None
+            iv = options.snapshot() if options else iv_view("IBKR model IV", reason=message)
             return {
                 "source": "ibkr-paper", "contract": f"ES {self.month or ''}".strip(),
                 "sequence": self.sequence, "status": status, "message": message,
@@ -130,6 +168,7 @@ class PaperDepth:
                 "spread_ticks": spread,
                 "midpoint": (bids[0][0] + asks[0][0]) / 8 if bids else None,
                 "imbalance": self.imbalance.view(now, bids, asks, unavailable=message if not bids else None),
+                "iv": iv,
                 "timing": {
                     "sample_count": len(samples),
                     "p50_ms": self._percentile(samples, 0.50),
@@ -162,12 +201,15 @@ class PaperCallbacks(Depth):
 
     def __init__(self, session):
         self.session = session
+        self.options = None
 
     def connectionClosed(self):
         session = self.session
         with session.lock:
             if session.feed is self:
                 session._reset("disconnected", "IBKR paper connection closed. Restart to reconnect")
+                if self.options:
+                    self.options.close("IBKR paper connection closed")
 
     def error(self, request, code, *_):
         session = self.session
@@ -178,6 +220,26 @@ class PaperCallbacks(Depth):
                 session._reset("waiting", "CME depth reset. Waiting for fresh quotes")
             elif request == REQUEST or code in (1100, 1101, 1300, 2103, 316):
                 session._reset("unavailable", "CME depth interrupted. Check access and restart the session")
+                if self.options and code in (1100, 1101, 1300):
+                    self.options.close("IBKR paper connection interrupted")
+            elif self.options:
+                self.options.error(request, code)
+
+    def contractDetails(self, request, detail):
+        if self.options:
+            self.options.contract_detail(request, detail)
+
+    def contractDetailsEnd(self, request):
+        if self.options:
+            self.options.details_end(request)
+
+    def marketDataType(self, request, kind):
+        if self.options:
+            self.options.data_type(request, kind)
+
+    def tickOptionComputation(self, request, tick_type, attributes, implied_vol, *_):
+        if self.options:
+            self.options.model_tick(request, tick_type, implied_vol)
 
     def updateMktDepth(self, request, *fields):
         session = self.session

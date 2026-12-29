@@ -29,6 +29,12 @@ Use both confirmation flags only after verifying the session settings. The app s
 
 The display delay starts at the local depth callback and ends when Chrome renders the update in an animation frame. p50 and p95 cover the most recent 512 distinct displayed updates, with coalesced updates excluded. Quote age and mean publication interval are shown separately. Exchange-to-callback delay is unavailable because the feed lacks a trusted exchange timestamp for that measurement.
 
+## Short-dated options IV
+
+Paper mode looks up qualified options on the exact ES future in the ladder. It checks expiries three to five calendar days away in Chicago, preferring four days and then the earlier date on a tie. It picks the call and put at the shared strike closest to the fresh midpoint, with the lower strike on a tie. The pair stays fixed while eligible. Restart the dashboard to refresh it.
+
+The displayed annualized percentage averages the two IBKR model IV values. Both legs must be current within 30 seconds. CME options and underlying market data permissions are required. The panel reports stale, delayed, missing and permission-denied data when detected. Replay has a separate synthetic reference with a fixed example expiry and strike.
+
 ## Command-line snapshot
 
 Run the repeatable offline example with Python 3.11 or newer.
@@ -55,4 +61,4 @@ Replace the example March 2027 expiry with the intended listed ES contract month
 
 The client connects to 127.0.0.1 using client number 72 with a five-second connection deadline. It requests five rows from CME for one contract, observes for five seconds, cancels and disconnects. A valid result can have fewer than five rows on either side. This is a single snapshot of displayed liquidity. No prices are saved. A failed request exits nonzero without substituting demo prices.
 
-Run the offline tests with python -B -m unittest -v.
+Install `requirements-depth.txt` and run the offline tests with `python -B -m unittest -v`. The suite uses fake brokers and local test servers.

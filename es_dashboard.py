@@ -11,6 +11,7 @@ from pathlib import Path
 
 from es_book import ASK, BID, INSERT, ROWS, UPDATE, Book
 from es_imbalance import Imbalance
+from es_options import synthetic_iv
 from es_paper_depth import PUBLISH_SECONDS, STALE_SECONDS, PaperDepth
 
 HOST = "127.0.0.1"
@@ -132,6 +133,7 @@ class Replay:
                 "spread_ticks": spread,
                 "midpoint": (bids[0][0] + asks[0][0]) / 8 if bids else None,
                 "imbalance": imbalance,
+                "iv": synthetic_iv(elapsed),
             }
             if state != self.previous:
                 self.previous = state
@@ -237,7 +239,7 @@ def create_server(replay=None, *, port=8765):
 
 
 async def serve_paper(args):
-    paper = PaperDepth()
+    paper = PaperDepth(with_options=True)
     previous = logging.root.manager.disable
     logging.disable(logging.CRITICAL)
     try:

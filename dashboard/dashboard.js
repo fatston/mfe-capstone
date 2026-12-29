@@ -69,6 +69,14 @@ function renderImbalance(state) {
   }
 }
 
+function renderIV(iv) {
+  writeText("iv-value", iv?.annual_percent != null ? iv.annual_percent.toFixed(2) + "%" : "—");
+  writeText("iv-expiry", iv?.expiry ? `${iv.expiry} · ${iv.days}d` : "—");
+  writeText("iv-strike", iv?.strike?.toFixed(2) ?? "—");
+  writeText("iv-age", iv?.age_seconds != null ? iv.age_seconds.toFixed(1) + " s" : "—");
+  writeText("iv-status", iv ? [iv.source, iv.reason].filter(Boolean).join(" · ") : "Waiting for options data");
+}
+
 function render(state) {
   const {bids, asks, midpoint} = state;
   live = state.source === "ibkr-paper";
@@ -102,6 +110,7 @@ function render(state) {
     writeText("publication", milliseconds(timing.publication_interval_ms));
   }
   renderImbalance(state.imbalance);
+  renderIV(state.iv);
   playback = state.replay_state;
   updateControls();
 }
@@ -139,6 +148,7 @@ stream.onerror = () => {
   }
   for (const id of ["p50", "p95", "sample-count", "publication"]) writeText(id, "—");
   renderImbalance(null);
+  renderIV(null);
   writeText("book-status", "Dashboard disconnected · Reconnecting");
   updateControls();
 };
